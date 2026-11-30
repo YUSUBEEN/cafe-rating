@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="카페별점">
+  <meta name="theme-color" content="#f7f1ea">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <title>카페별점</title>
+</head>
+<body>
+  <div id="map"></div>
+
+  <header class="topbar">
+    <form id="searchForm" class="search">
+      <input id="searchInput" type="search" placeholder="카페 이름 검색 (예: 성심당)" enterkeyhint="search" autocomplete="off">
+    </form>
+    <button id="settingsBtn" class="round-btn" aria-label="내 기록 · 설정">☰</button>
+  </header>
+
+  <div class="chips">
+    <button id="filterBtn" class="chip">★ 내 기록만</button>
+    <button id="searchHereBtn" class="chip primary">이 지역 카페 찾기</button>
+  </div>
+
+  <button id="locateBtn" class="round-btn locate" aria-label="내 위치로">◎</button>
+
+  <section id="sheet" class="sheet hidden" aria-live="polite">
+    <div class="sheet-grip"></div>
+    <div id="sheetBody"></div>
+  </section>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <div id="setup" class="setup hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
