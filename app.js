@@ -109,6 +109,9 @@ const state = {
   requests: [],         // 받은 친구 요청
   invites: [],          // 받은 "같이 갔어요" 별점 요청
   lastFriendLoad: 0,
+  modal: null,          // 'friends' | 'invites' | null (실시간으로 바뀔 때 다시 그리려고)
+  friendsNote: '',
+  inboxReady: { requests: false, invites: false },
 };
 
 const cafeInfo = id => store.cafes.get(id) || friendCafe(id) || state.found.get(id);
@@ -209,6 +212,7 @@ function upsertOverlay(id) {
 
   const el = document.createElement('div');
   el.className = st ? 'pin rated' : 'pin';
+  if (!st && isBakery(cafe)) el.classList.add('bakery');
   if (id === state.cafeId) el.classList.add('selected');
   // 한 사람 기록이면 그 사람 색, 여러 명이 합쳐졌으면 기본색 + 색 점들
   const color = st && st.who.length === 1 ? st.who[0].color : ME_COLOR;
@@ -250,32 +254,49 @@ function refreshOverlays() {
   applyFilter();
 }
 
+const isBakery = c => /제과|베이커리/.test(c?.category || '');
+
+// 카페(카테고리 CE7) + 베이커리/제과점(키워드 검색)을 한 번에 찾아요.
+// 카카오에는 베이커리 전용 카테고리 코드가 없어서 키워드로 찾고 분류가 제과·베이커리인 곳만 남겨요.
 function searchHere() {
   if (!state.ps) return;
   if (state.map.getLevel() > 6) return toast('지도를 조금 더 확대한 뒤 찾아주세요');
   for (const id of [...state.overlays.keys()]) if (!hasRecord(id) && id !== state.cafeId) removeOverlay(id);
   for (const id of [...state.found.keys()]) if (id !== state.cafeId) state.found.delete(id);
 
-  let n = 0;
   const { Status } = kakao.maps.services;
+  const bounds = state.map.getBounds();
+  const seen = new Set();
+  let pending = 3, failed = false;
   $('#searchHereBtn').classList.add('loading');
-  state.ps.categorySearch('CE7', (data, status, pg) => {
+
+  const finish = () => {
+    if (--pending) return;
+    $('#searchHereBtn').classList.remove('loading');
+    const n = seen.size;
+    toast(failed && !n ? '검색에 실패했어요'
+      : !n ? '이 지역엔 카페·베이커리가 없어요'
+      : n >= 60 ? `카페·베이커리 ${n}곳 (더 확대하면 더 정확해요)` : `카페·베이커리 ${n}곳을 찾았어요`);
+  };
+  const handler = bakeryOnly => (data, status, pg) => {
     if (status === Status.OK) {
       for (const p of data) {
         const c = normPlace(p);
+        if (bakeryOnly && !isBakery(c) && !/카페|커피/.test(p.category_name || '')) continue;
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
         if (!store.cafes.has(c.id)) state.found.set(c.id, c);
         upsertOverlay(c.id);
-        n++;
       }
       if (pg.hasNextPage) return pg.nextPage();
-      toast(n >= 45 ? `카페 ${n}곳 (최대치예요. 더 확대하면 더 정확해요)` : `카페 ${n}곳을 찾았어요`);
-    } else if (status === Status.ZERO_RESULT) {
-      toast('이 지역엔 카페가 없어요');
-    } else {
-      toast('검색에 실패했어요');
+    } else if (status !== Status.ZERO_RESULT) {
+      failed = true;
     }
-    $('#searchHereBtn').classList.remove('loading');
-  }, { bounds: state.map.getBounds() });
+    finish();
+  };
+  state.ps.categorySearch('CE7', handler(false), { bounds });
+  state.ps.keywordSearch('베이커리', handler(true), { bounds });
+  state.ps.keywordSearch('제과점', handler(true), { bounds });
 }
 
 function keywordSearch(q) {
@@ -527,10 +548,12 @@ async function onSheetSubmit(e) {
 
 /* ---------- 모달 ---------- */
 function showModal(html) {
+  state.modal = null;
   $('#modalCard').innerHTML = html;
   $('#modal').classList.remove('hidden');
 }
 function closeModal() {
+  state.modal = null;
   $('#modal').classList.add('hidden');
   $('#modalCard').innerHTML = '';
 }
@@ -661,31 +684,79 @@ async function notifyFriends(menu, uids, date) {
 }
 
 /* ---------- 친구 ---------- */
-async function loadFriends() {
-  const docs = await DB.listFriends();
+const friendSubs = new Map(); // 친구 uid -> 구독 취소 함수
+let renderTimer = 0;
+
+// 여러 변경이 한꺼번에 들어와도 화면은 한 번만 다시 그려요
+function scheduleRender() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => {
+    updateFriendUI();
+    refreshOverlays();
+    // 메뉴 이름을 입력하는 중이면 지우지 않게 시트는 건드리지 않아요
+    const typing = document.activeElement && $('#sheet').contains(document.activeElement) && document.activeElement.value;
+    if (state.cafeId && !typing) renderCafe();
+    if (state.modal === 'friends' && !$('#frEmail')?.value) openFriends(state.friendsNote);
+    if (state.modal === 'invites') state.invites.length ? openInvites() : closeModal();
+  }, 150);
+}
+
+function onRequests(list) {
+  const known = new Set(state.requests.map(r => r.fromUid));
+  const fresh = list.filter(r => !known.has(r.fromUid));
+  state.requests = list;
+  if (!state.inboxReady.requests) {
+    state.inboxReady.requests = true;
+    if (list.length) toast(`친구 요청이 ${list.length}개 와 있어요 (☰ → 친구 관리)`);
+  } else if (fresh.length) {
+    toast(`${fresh[0].name}님이 친구 요청을 보냈어요 (☰ → 친구 관리)`);
+  }
+  scheduleRender();
+}
+
+function onInvites(list) {
+  const known = new Set(state.invites.map(i => i.invId));
+  const fresh = list.filter(i => !known.has(i.invId));
+  state.invites = list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (!state.inboxReady.invites) {
+    state.inboxReady.invites = true;
+    if (list.length && !state.requests.length) toast(`친구가 같이 간 카페가 ${list.length}곳 있어요. 별점을 남겨 주세요`);
+  } else if (fresh.length) {
+    toast(`${fresh[0].fromName}님이 ${fresh[0].cafe?.name || '카페'}에 별점을 남겨 달라고 해요 💌`);
+  }
+  scheduleRender();
+}
+
+// 내 친구 목록이 바뀌면 (요청 수락/삭제 등) 친구별 기록 구독도 맞춰서 켜고 꺼요
+function onFriendDocs(docs) {
   const old = new Map(state.friends.map(f => [f.uid, f]));
   state.friends = docs
     .map(d => ({ ...d, data: old.get(d.uid)?.data || null, error: false }))
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  await Promise.all(acceptedFriends().map(async f => {
-    try { f.data = await DB.loadPerson(f.uid); }
-    catch (e) { console.warn('friend load', f.uid, e); f.error = true; }
-  }));
-  state.lastFriendLoad = Date.now();
+  const accepted = new Set(acceptedFriends().map(f => f.uid));
+  for (const [uid, off] of friendSubs) if (!accepted.has(uid)) { off(); friendSubs.delete(uid); }
+  for (const uid of accepted) {
+    if (friendSubs.has(uid)) continue;
+    friendSubs.set(uid, DB.watchPerson(uid, (name, map) => {
+      const f = state.friends.find(x => x.uid === uid);
+      if (!f) return;
+      f.data = f.data || { cafes: new Map(), menus: new Map(), logs: new Map() };
+      f.data[name] = map;
+      f.error = false;
+      scheduleRender();
+    }, () => {
+      const f = state.friends.find(x => x.uid === uid);
+      if (f) f.error = true;
+      scheduleRender();
+    }));
+  }
+  scheduleRender();
 }
 
-async function loadInbox() {
-  const [requests, invites] = await Promise.all([DB.listRequests(), DB.listInvites()]);
-  state.requests = requests;
-  state.invites = invites.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-}
-
-async function refreshFriends({ quiet = true } = {}) {
-  try { await Promise.all([loadFriends(), loadInbox()]); }
-  catch (e) { console.warn(e); if (!quiet) toast('친구 정보를 불러오지 못했어요'); }
-  updateFriendUI();
-  refreshOverlays();
-  if (state.cafeId) renderCafe();
+function startRealtime() {
+  DB.watchOwn('requests', onRequests);
+  DB.watchOwn('invites', onInvites);
+  DB.watchOwn('friends', onFriendDocs);
 }
 
 function updateFriendUI() {
@@ -708,6 +779,7 @@ function setViewMode(mode) {
 }
 
 function openFriends(note) {
+  state.friendsNote = note || '';
   const acc = acceptedFriends();
   const pend = state.friends.filter(f => f.status === 'pending');
   const dot = c => `<i class="dot" style="background:${esc(c || PALETTE[0])}"></i>`;
@@ -747,6 +819,7 @@ function openFriends(note) {
     </form>
     <p class="sub">친구도 이 앱에 구글로 한 번 이상 로그인했어야 찾을 수 있어요.</p>`);
 
+  state.modal = 'friends';
   $('#frClose').onclick = closeModal;
   $('#modalCard').querySelectorAll('[data-fr]').forEach(el => {
     const { fr, id, ask } = el.dataset;
@@ -771,7 +844,6 @@ function openFriends(note) {
       const target = await DB.findByEmail(email);
       if (!target) return toast('이 이메일로 로그인한 사람이 아직 없어요. 친구가 먼저 앱에 로그인해야 해요');
       await DB.sendRequest({ uid: target.uid, email, name: target.name || email }, pickColor());
-      await refreshFriends();
       openFriends(`${target.name || email}님에게 친구 요청을 보냈어요. 수락하면 서로의 기록이 보여요.`);
     } catch (err) {
       console.error(err);
@@ -789,17 +861,14 @@ async function friendAction(act, id, ask) {
         await DB.acceptRequest(req, pickColor());
       } catch (e) {
         if (!e.gone) throw e;
-        await refreshFriends();
-        return openFriends('상대가 요청을 이미 취소했어요.');
+          return openFriends('상대가 요청을 이미 취소했어요.');
       }
-      await refreshFriends();
       return openFriends(`${req.name}님과 친구가 됐어요`);
     }
     if (act === 'unlink') {
       if (ask && !confirm(ask)) return;
       await DB.unlink(id);
       state.hidden.delete(id);
-      await refreshFriends();
       return openFriends();
     }
   } catch (e) {
@@ -823,6 +892,7 @@ function openInvites() {
           <button class="btn ghost sm" data-inv="skip" data-id="${esc(i.invId)}">지우기</button>
         </span>
       </li>`).join('')}</ul>`);
+  state.modal = 'invites';
   $('#invClose').onclick = closeModal;
   $('#modalCard').querySelectorAll('[data-inv]').forEach(el => el.onclick = () => inviteAction(el.dataset.inv, el.dataset.id));
 }
@@ -1109,14 +1179,8 @@ async function init() {
   refreshOverlays();
   locate(true);
 
-  // 친구 기록은 지도가 뜬 뒤에 불러와서 핀에 반영해요
-  refreshFriends().then(() => {
-    if (state.requests.length) toast(`친구 요청이 ${state.requests.length}개 와 있어요 (☰ → 친구 관리)`);
-    else if (state.invites.length) toast(`친구가 같이 간 카페가 ${state.invites.length}곳 있어요. 별점을 남겨 주세요`);
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - state.lastFriendLoad > 90000) refreshFriends();
-  });
+  // 친구 요청·별점 요청·친구 기록은 실시간으로 받아서 핀에 반영해요
+  startRealtime();
 }
 
 init();

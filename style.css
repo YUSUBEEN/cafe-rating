@@ -296,3 +296,5 @@ button { cursor: pointer; }
 .num { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #e8590c; color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
 
 .invite-fab { position: fixed; z-index: 10; left: 12px; bottom: calc(var(--safe-bottom) + 28px); }
+
+.pin.bakery .pin-dot { background: #d9a05b; }

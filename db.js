@@ -188,6 +188,21 @@ const DB = (() => {
     await withTimeout(b.commit());
   }
 
+  // 실시간 구독: 내 컬렉션(요청함/별점요청함/친구목록)이 바뀌면 바로 알려줘요. 취소 함수를 돌려줘요.
+  function watchOwn(name, cb) {
+    return fb.onSnapshot(colOf(user.uid, name),
+      snap => cb(snap.docs.map(x => ({ ...x.data(), invId: x.id }))),
+      e => console.warn('watch', name, e));
+  }
+
+  // 친구 한 명의 기록(cafes/menus/logs) 실시간 구독
+  function watchPerson(fid, cb, onErr) {
+    const offs = STORES.map(n => fb.onSnapshot(colOf(fid, n),
+      snap => cb(n, new Map(snap.docs.map(x => [x.data().id, x.data()]))),
+      e => { console.warn('watch person', fid, n, e); onErr?.(e); }));
+    return () => offs.forEach(off => off());
+  }
+
   async function sendInvite(toUid, payload) {
     await withTimeout(fb.setDoc(fb.doc(colOf(toUid, 'invites')), { ...payload, fromUid: user.uid }));
   }
@@ -195,7 +210,7 @@ const DB = (() => {
 
   return {
     STORES, start, signIn, signOut, who, getAll, put, batch, replaceAll, readLegacy,
-    registerSelf, findByEmail, listFriends, listRequests, listInvites, loadPerson,
+    registerSelf, findByEmail, listFriends, listRequests, listInvites, loadPerson, watchOwn, watchPerson,
     sendRequest, acceptRequest, unlink, sendInvite, deleteInvite,
     onError: null,
   };
