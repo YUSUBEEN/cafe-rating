@@ -113,5 +113,90 @@ const DB = (() => {
     return dump.logs.length || dump.cafes.length ? dump : null;
   }
 
-  return { STORES, start, signIn, signOut, who, getAll, put, batch, replaceAll, readLegacy, onError: null };
+  /* ---------- 친구 ---------- */
+  const colOf = (uid, name) => fb.collection(fb.db, 'users', uid, name);
+  const docOf = (uid, name, id) => fb.doc(fb.db, 'users', uid, name, String(id));
+  const withTimeout = (p, ms = 10000) => Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), ms)),
+  ]);
+  const myName = () => user.displayName || (user.email || '').split('@')[0] || '친구';
+
+  // 내 이메일로 나를 찾을 수 있게 등록 (로그인할 때마다)
+  function registerSelf() {
+    if (!user?.email) return Promise.resolve();
+    return fb.setDoc(fb.doc(fb.db, 'emails', user.email.toLowerCase()), { uid: user.uid, name: myName() });
+  }
+
+  async function findByEmail(email) {
+    const s = await withTimeout(fb.getDoc(fb.doc(fb.db, 'emails', email)));
+    return s.exists() ? s.data() : null;
+  }
+
+  const listDocs = async (uid, name) => (await withTimeout(fb.getDocs(colOf(uid, name)))).docs;
+
+  async function listFriends() { return (await listDocs(user.uid, 'friends')).map(d => d.data()); }
+  async function listRequests() { return (await listDocs(user.uid, 'requests')).map(d => d.data()); }
+  async function listInvites() { return (await listDocs(user.uid, 'invites')).map(d => ({ ...d.data(), invId: d.id })); }
+
+  // 친구의 기록 통째로 읽기 (수락된 친구만 가능)
+  async function loadPerson(fid) {
+    const out = {};
+    await Promise.all(STORES.map(async n => {
+      out[n] = new Map((await listDocs(fid, n)).map(d => [d.data().id, d.data()]));
+    }));
+    return out;
+  }
+
+  async function sendRequest(target, color) {
+    const now = Date.now();
+    const b = fb.writeBatch(fb.db);
+    b.set(docOf(user.uid, 'friends', target.uid), {
+      uid: target.uid, name: target.name, email: target.email, color, status: 'pending', createdAt: now,
+    });
+    b.set(docOf(target.uid, 'requests', user.uid), {
+      fromUid: user.uid, name: myName(), email: user.email.toLowerCase(), createdAt: now,
+    });
+    await withTimeout(b.commit());
+  }
+
+  async function acceptRequest(req, color) {
+    const b = fb.writeBatch(fb.db);
+    b.set(docOf(user.uid, 'friends', req.fromUid), {
+      uid: req.fromUid, name: req.name, email: req.email, color, status: 'accepted', createdAt: Date.now(),
+    });
+    b.update(docOf(req.fromUid, 'friends', user.uid), { status: 'accepted' }); // 상대 목록의 "대기중"을 "수락"으로
+    b.delete(docOf(user.uid, 'requests', req.fromUid));
+    try {
+      await withTimeout(b.commit());
+    } catch (e) {
+      if (e.code === 'not-found' || e.code === 'permission-denied') { // 상대가 이미 요청을 취소했어요
+        fb.deleteDoc(docOf(user.uid, 'requests', req.fromUid)).catch(() => {});
+        e.gone = true;
+      }
+      throw e;
+    }
+  }
+
+  // 거절 / 요청 취소 / 친구 끊기: 양쪽 연결을 모두 지워요
+  async function unlink(fid) {
+    const b = fb.writeBatch(fb.db);
+    b.delete(docOf(user.uid, 'friends', fid));
+    b.delete(docOf(fid, 'friends', user.uid));
+    b.delete(docOf(user.uid, 'requests', fid));
+    b.delete(docOf(fid, 'requests', user.uid));
+    await withTimeout(b.commit());
+  }
+
+  async function sendInvite(toUid, payload) {
+    await withTimeout(fb.setDoc(fb.doc(colOf(toUid, 'invites')), { ...payload, fromUid: user.uid }));
+  }
+  async function deleteInvite(id) { await withTimeout(fb.deleteDoc(docOf(user.uid, 'invites', id))); }
+
+  return {
+    STORES, start, signIn, signOut, who, getAll, put, batch, replaceAll, readLegacy,
+    registerSelf, findByEmail, listFriends, listRequests, listInvites, loadPerson,
+    sendRequest, acceptRequest, unlink, sendInvite, deleteInvite,
+    onError: null,
+  };
 })();

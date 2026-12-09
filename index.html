@@ -25,9 +25,17 @@
   </header>
 
   <div class="chips">
-    <button id="filterBtn" class="chip">★ 내 기록만</button>
+    <button id="filterBtn" class="chip">★ 기록 있는 곳만</button>
     <button id="searchHereBtn" class="chip primary">이 지역 카페 찾기</button>
   </div>
+
+  <div id="viewSeg" class="seg hidden" role="group" aria-label="보기">
+    <button data-view="mine">내 것</button>
+    <button data-view="both">합산</button>
+    <button data-view="friends">친구 것</button>
+  </div>
+
+  <button id="inviteBtn" class="chip alert invite-fab hidden"></button>
 
   <button id="locateBtn" class="round-btn locate" aria-label="내 위치로">◎</button>
 

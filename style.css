@@ -93,7 +93,7 @@ button { cursor: pointer; }
 .pin.rated { position: relative; display: flex; flex-direction: column; align-items: center; }
 .pin-bubble {
   position: relative;
-  background: #2b211b; color: #fff;
+  background: var(--pc, #2b211b); color: #fff;
   font-size: 13px; font-weight: 700;
   padding: 4px 9px; border-radius: 14px;
   box-shadow: 0 2px 8px rgba(0,0,0,.3);
@@ -101,7 +101,7 @@ button { cursor: pointer; }
 }
 .pin-bubble::after {
   content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%);
-  border: 6px solid transparent; border-bottom: 0; border-top-color: #2b211b;
+  border: 6px solid transparent; border-bottom: 0; border-top-color: var(--pc, #2b211b);
 }
 .pin-star { color: var(--star); margin-right: 2px; }
 .pin.selected .pin-bubble { background: var(--brand); }
@@ -225,7 +225,7 @@ button { cursor: pointer; }
 /* 토스트 */
 .toast {
   position: fixed; z-index: 60; left: 50%; transform: translateX(-50%);
-  top: calc(var(--safe-top) + 112px);
+  top: calc(var(--safe-top) + 156px);
   background: rgba(43,33,27,.92); color: #fff;
   padding: 10px 16px; border-radius: 20px; font-size: 14px;
   max-width: calc(100% - 32px); text-align: center;
@@ -243,3 +243,56 @@ button { cursor: pointer; }
 .setup-card code { background: var(--bg); padding: 2px 6px; border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
 .setup-card form { display: flex; gap: 8px; margin-top: 12px; }
 .warn { background: #fde8e4; color: var(--danger); padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+
+/* ---------- 친구 ---------- */
+.chips { flex-wrap: wrap; }
+.chip.alert { background: #e8590c; color: #fff; }
+.seg {
+  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%);
+  top: calc(var(--safe-top) + 108px);
+  display: flex; gap: 2px; padding: 3px;
+  background: var(--card); border-radius: 18px; box-shadow: var(--shadow);
+}
+.seg button {
+  height: 30px; padding: 0 14px; border: 0; border-radius: 15px;
+  background: transparent; font-size: 13px; font-weight: 700; color: var(--muted);
+}
+.seg button.on { background: var(--brand); color: var(--brand-ink); }
+.round-btn.badge { position: relative; }
+.round-btn.badge::after {
+  content: ""; position: absolute; top: 8px; right: 8px;
+  width: 11px; height: 11px; border-radius: 50%; background: #e8590c; border: 2px solid var(--card);
+}
+.pin-dots { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; }
+.pin-dots i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid #fff; display: block; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.lg { display: inline-flex; align-items: center; gap: 5px; }
+.fsec { margin-top: 10px; }
+.fhead { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 14px; }
+.fmenu { border-left: 3px solid var(--c); padding-left: 8px; margin-top: 6px; }
+.log.ro { cursor: default; }
+.log-with { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-weight: 600; font-size: 15px; }
+.check input, .fchip input { width: 20px; height: 20px; accent-color: var(--brand); flex: none; }
+.with-box { margin-top: 8px; }
+.fchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.fchip { position: relative; display: inline-flex; }
+.fchip input { position: absolute; opacity: 0; pointer-events: none; }
+.fchip span {
+  padding: 8px 14px; border-radius: 18px; border: 2px solid var(--c);
+  font-weight: 600; font-size: 14px; color: var(--text);
+}
+.fchip input:checked + span { background: var(--c); color: #fff; }
+.invite-note { background: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 14px; margin: 10px 0 0; }
+.note { background: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.plain { list-style: none; margin: 6px 0; padding: 0; }
+.prow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pname { display: flex; flex-direction: column; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pbtns { display: flex; gap: 6px; flex: none; }
+.fv { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.fv input { width: 20px; height: 20px; accent-color: var(--brand); flex: none; }
+.btn.sm { height: 36px; padding: 0 12px; font-size: 14px; }
+.num { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #e8590c; color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+
+.invite-fab { position: fixed; z-index: 10; left: 12px; bottom: calc(var(--safe-bottom) + 28px); }
