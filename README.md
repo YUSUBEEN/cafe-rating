@@ -11,7 +11,16 @@
 4. **카카오맵** 사용 설정이 꺼져 있으면 켜요. 메뉴 위치는 콘솔 버전에 따라 달라요. 앱 설정의 "제품 설정"이나 "추가 기능"에 있어요.
 5. 복사한 키를 `config.js`의 `KAKAO_JS_KEY: ''` 안에 붙여넣어요.
 
-## 2. PC에서 테스트
+## 1-2. Firebase 설정 (로그인 + 데이터 저장)
+1. https://console.firebase.google.com 에서 프로젝트를 열어요.
+2. **프로젝트 개요 → `</>` (웹 앱 추가)** 로 앱을 등록해요. 호스팅 설정은 건너뛰어도 돼요.
+3. 나온 `firebaseConfig` 값을 `config.js`의 `FIREBASE` 안에 붙여넣어요.
+4. **빌드 → Authentication → 시작하기 → 로그인 방법 → Google**을 켜고 지원 이메일을 골라 저장해요.
+5. **Authentication → 설정 → 승인된 도메인**에 `localhost`(기본 포함)와 배포 주소 `<내-프로젝트>.vercel.app`을 추가해요.
+6. **빌드 → Firestore Database → 데이터베이스 만들기**로 만들어요. 위치는 `asia-northeast3 (서울)`을 추천해요.
+7. Firestore의 **규칙** 탭에 `firestore.rules` 내용을 붙여넣고 **게시**해요.
+
+
 이 폴더의 상위 폴더에서 실행해요.
 ```powershell
 python -m http.server 5173 --bind 127.0.0.1 --directory cafe-rating
@@ -39,5 +48,7 @@ python -m http.server 5173 --bind 127.0.0.1 --directory cafe-rating
 - **☰** 메뉴에서 기록한 카페를 별점 순으로 보고, 백업 파일을 내보내거나 가져와요.
 
 ## 데이터
-- 모든 기록은 아이폰 안(IndexedDB)에만 저장돼요. 서버로 보내지 않아요.
-- 폰을 바꾸거나 앱을 지우기 전에는 **☰ → 내보내기**로 백업해서 파일 앱이나 iCloud에 보관해 두세요.
+- 기록은 로그인한 구글 계정 아래(Firestore `users/{uid}/…`)에 저장돼요. 다른 사람은 볼 수 없어요.
+- 오프라인에서도 쓸 수 있고, 인터넷이 돌아오면 자동으로 올라가요.
+- 예전에 이 기기에만 저장했던 기록은 처음 로그인할 때 옮길지 물어봐요. (예전 코드는 `db.indexeddb.js`)
+- **☰ → 내보내기**로 파일 백업도 계속 할 수 있어요.

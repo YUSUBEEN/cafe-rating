@@ -14,7 +14,7 @@ const fmt = n => n.toFixed(1);
 const DAEJEON_CITY_HALL = { lat: 36.3504, lng: 127.3845 };
 const KEY_STORAGE = 'cafe-rating:kakao-key';
 
-/* ---------- 데이터 (메모리 + IndexedDB) ---------- */
+/* ---------- 데이터 (메모리 + Firebase) ---------- */
 const store = { cafes: new Map(), menus: new Map(), logs: new Map() };
 
 async function loadStore() {
@@ -495,8 +495,13 @@ function openSettings() {
         <span class="sub">메뉴 ${st.menus}개 · ${st.count}번 · ${esc(c.address)}</span>
       </button></li>`).join('')}</ul>`
       : '<p class="muted pad">아직 기록이 없어요.</p>'}
+    <h4>계정</h4>
+    <p class="sub">${esc(DB.who()?.email || '')} 로 로그인됨 · 기록은 내 계정에 저장돼요.</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="logoutBtn">로그아웃</button>
+    </div>
     <h4>백업</h4>
-    <p class="sub">기록은 이 아이폰 안에만 있어요. 가끔 내보내서 파일 앱이나 iCloud에 보관해 두세요.</p>
+    <p class="sub">기록은 Firebase에 저장돼요. 혹시 모르니 가끔 내보내서 파일로도 보관해 두세요.</p>
     <div class="modal-actions">
       <button class="btn" id="exportBtn">내보내기</button>
       <label class="btn">가져오기<input type="file" id="importInput" accept="application/json,.json" hidden></label>
@@ -511,6 +516,11 @@ function openSettings() {
     closeModal();
     openCafe(b.dataset.cafe);
   });
+  $('#logoutBtn').onclick = async () => {
+    if (!confirm('로그아웃할까요?')) return;
+    await DB.signOut();
+    location.reload();
+  };
   $('#exportBtn').onclick = exportData;
   $('#importInput').onchange = e => importData(e.target.files[0]);
   $('#resetKey').onclick = () => {
@@ -596,6 +606,66 @@ function getKey() {
   try { return localStorage.getItem(KEY_STORAGE) || ''; } catch { return ''; }
 }
 
+/* ---------- 로그인 · 예전 기록 옮기기 ---------- */
+function showFirebaseSetup(reason) {
+  const el = $('#setup');
+  el.innerHTML = `
+    <div class="setup-card">
+      <h2>☕ Firebase 설정이 필요해요</h2>
+      ${reason ? `<p class="warn">${esc(reason)}</p>` : ''}
+      <p>Firebase 콘솔에서 웹 앱을 등록하고 나온 <code>firebaseConfig</code> 값을
+      <code>config.js</code>의 <code>FIREBASE</code> 안에 붙여넣어 주세요. 자세한 순서는 README.md에 있어요.</p>
+    </div>`;
+  el.classList.remove('hidden');
+}
+
+function showLogin() {
+  const el = $('#setup');
+  return new Promise(resolve => {
+    const draw = msg => {
+      el.innerHTML = `
+        <div class="setup-card">
+          <h2>☕ 카페별점</h2>
+          <p>구글 계정으로 로그인하면 기록이 안전하게 저장되고, 어느 기기에서든 이어서 볼 수 있어요.</p>
+          ${msg ? `<p class="warn">${esc(msg)}</p>` : ''}
+          <button class="btn primary" id="googleBtn">Google로 로그인</button>
+        </div>`;
+      $('#googleBtn').onclick = async () => {
+        try {
+          await DB.signIn();
+          el.classList.add('hidden');
+          resolve();
+        } catch (e) {
+          console.error(e);
+          if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') return;
+          draw(e.code === 'auth/unauthorized-domain'
+            ? '이 주소가 Firebase 승인된 도메인에 없어요. Authentication → 설정 → 승인된 도메인에 추가해 주세요.'
+            : '로그인하지 못했어요. 다시 시도해 주세요.');
+        }
+      };
+    };
+    el.classList.remove('hidden');
+    draw();
+  });
+}
+
+// 클라우드가 비어 있고 이 기기에 예전(IndexedDB) 기록이 있으면 한 번 옮길지 물어봐요
+async function maybeMigrate() {
+  if (store.logs.size || store.cafes.size) return;
+  let legacy;
+  try { legacy = await DB.readLegacy(); } catch { return; }
+  if (!legacy) return;
+  if (!confirm(`이 기기에 저장된 기록(카페 ${legacy.cafes.length}곳 · 기록 ${legacy.logs.length}개)을 내 계정으로 옮길까요?`)) return;
+  try {
+    await DB.replaceAll(legacy);
+    await loadStore();
+    toast('내 계정으로 옮겼어요');
+  } catch (e) {
+    console.error(e);
+    toast('옮기지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요');
+  }
+}
+
 /* ---------- 시작 ---------- */
 async function init() {
   $('#sheet').addEventListener('click', onSheetClick);
@@ -614,7 +684,25 @@ async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
 
-  await loadStore();
+  // 구글 로그인 → 내 기록 불러오기
+  const fbConfig = window.CONFIG?.FIREBASE;
+  if (!fbConfig?.apiKey) return showFirebaseSetup();
+  DB.onError = () => toast('저장에 실패했어요. 인터넷 연결을 확인해 주세요');
+  let me;
+  try {
+    me = await DB.start(fbConfig);
+  } catch (e) {
+    console.error(e);
+    return showFirebaseSetup('Firebase에 연결하지 못했어요. config.js의 FIREBASE 값을 확인해 주세요.');
+  }
+  if (!me) await showLogin();
+  try {
+    await loadStore();
+  } catch (e) {
+    console.error(e);
+    toast('기록을 불러오지 못했어요. 인터넷 연결과 Firestore 규칙을 확인해 주세요');
+  }
+  await maybeMigrate();
 
   const key = getKey();
   if (!key) return showSetup();
